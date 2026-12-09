@@ -967,6 +967,7 @@
                     <!-- Zakładka harmonogramu -->
                     <div id="schedule" class="tab-content">
                         <div class="card">
+                            <p>Oszczędność narastająco to różnica między sumą odsetek bez nadpłat i z nadpłatami do danej raty włącznie. Nie obejmuje przyszłych odsetek, więc przy wcześniejszej spłacie może być niższa od oszczędności za cały okres kredytu.</p>
                             <div class="table-container">
                                 <table class="table">
                                     <thead>
@@ -977,6 +978,7 @@
                                             <th>Odsetki</th>
                                             <th>Nadpłata</th>
                                             <th>Pozostały dług</th>
+                                            <th>Oszczędność na odsetkach (narastająco)</th>
                                         </tr>
                                     </thead>
                                     <tbody id="schedule-body">
@@ -1123,6 +1125,7 @@
                     let firstInstallment = 0;
                     let totalInterest = 0;
                     let totalInterestWithoutExtra = 0;
+                    const cumulativeInterestWithoutExtra = [];
                     let monthCount = 0;
                     let cumulativeExtraPayment = 0;
                     let currentExtraPayment = extraPayment;
@@ -1144,18 +1147,16 @@
                     
                     firstInstallment = installment;
                     
-                    // Obliczanie kosztu kredytu bez nadpłat
-                    if (rateType === 'equal') {
-                        totalInterestWithoutExtra = (installment * months) - amount;
-                    } else {
-                        // Dla rat malejących - symulacja bez nadpłat
-                        let tempRemainingBalance = amount;
-                        for (let i = 1; i <= months; i++) {
-                            const principal = amount / months;
-                            const interest = tempRemainingBalance * monthlyInterest;
-                            totalInterestWithoutExtra += interest;
-                            tempRemainingBalance -= principal;
-                        }
+                    // Harmonogram bazowy bez nadpłat do porównania na ten sam miesiąc
+                    let balanceWithoutExtra = amount;
+                    for (let i = 1; i <= months; i++) {
+                        const interest = balanceWithoutExtra * monthlyInterest;
+                        const principal = rateType === 'equal'
+                            ? initialInstallment - interest
+                            : amount / months;
+                        totalInterestWithoutExtra += interest;
+                        cumulativeInterestWithoutExtra.push(totalInterestWithoutExtra);
+                        balanceWithoutExtra = Math.max(0, balanceWithoutExtra - principal);
                     }
                     
                     // Symulacja z nadpłatami
@@ -1181,7 +1182,7 @@
                         }
                         
                         // Obsługa różnych strategii nadpłat
-                        if (extraPaymentStrategy === 'increasing' && monthCount > 1 && extraPaymentEffect === 'decreaseInstallment') {
+                        if (extraPayment > 0 && extraPaymentStrategy === 'increasing' && monthCount > 1 && extraPaymentEffect === 'decreaseInstallment') {
                             // Zwiększanie nadpłaty o różnicę między pierwotną ratą a aktualną
                             const difference = initialInstallment - installment;
                             const maxExtraPayment = parseFloat(document.getElementById('maxExtraPayment').value) || 2000;
@@ -1210,7 +1211,10 @@
                             principal: principal,
                             interest: interest,
                             extraPayment: currentExtraPayment,
-                            remainingBalance: Math.max(0, remainingBalance)
+                            remainingBalance: Math.max(0, remainingBalance),
+                            // Nadpłata zmniejsza odsetki od kolejnej raty.
+                            cumulativeSavings: Math.max(0,
+                                cumulativeInterestWithoutExtra[Math.min(monthCount, months) - 1] - totalInterest)
                         });
                         
                         if (remainingBalance <= 0) {
@@ -1269,6 +1273,7 @@
                             <td>${formatNumber(entry.interest)} PLN</td>
                             <td>${formatNumber(entry.extraPayment)} PLN</td>
                             <td>${formatNumber(entry.remainingBalance)} PLN</td>
+                            <td>${formatNumber(entry.cumulativeSavings)} PLN</td>
                         `;
                         scheduleBody.appendChild(row);
                     });
@@ -1319,3 +1324,4 @@
     </script>
 </body>
 </html>
+

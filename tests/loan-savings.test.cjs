@@ -103,10 +103,11 @@ test('decreasing installments: hand-calculated savings include avoided future in
         amount: 1200, interest: 12, period: 12,
         rateType: 'decreasing', extraPayment: 100
     });
-    assert.deepEqual(rows.map(row => row[6]), [11, 20, 27, 32, 35, 36]);
+    assert.deepEqual(rows.map(row => row[7]), [11, 20, 27, 32, 35, 36]);
+    assert.deepEqual(rows.map(row => row[6]), [100, 200, 300, 400, 500, 500]);
     assert.equal(rows.at(-1)[5], 0);
     assert.equal(savings, 36);
-    assert.equal(rows.at(-1)[6], savings);
+    assert.equal(rows.at(-1)[7], savings);
 });
 
 for (const rateType of ['equal', 'decreasing']) {
@@ -118,32 +119,37 @@ for (const rateType of ['equal', 'decreasing']) {
             test(`${label}: savings include only completed overpayments and match the final tile`, () => {
                 const { rows, savings, savingsText, summarySavingsText } = calculate({ ...options, maxExtraPayment: 550 });
                 assert.ok(rows.length > 1);
-                assert.ok(rows[0][6] > 0);
-                assert.ok(rows[0][6] < savings);
+                assert.ok(rows[0][7] > 0);
+                assert.ok(rows[0][7] < savings);
                 let paidInterest = 0;
+                let totalExtraPayment = 0;
                 let previousSavings = 0;
                 for (const row of rows) {
-                    assert.equal(row.length, 7);
+                    assert.equal(row.length, 8);
                     assert.ok(row.every(Number.isFinite));
                     paidInterest += row[3];
+                    totalExtraPayment += row[4];
+                    // Sum only payments already made, including the current row.
+                    close(row[6], totalExtraPayment, row[0] * 0.005 + 0.011);
                     const expected = baselineInterest(300000, 0.075 / 12, 300, 300, rateType)
                         - paidInterest - futureInterest(row[5], row[0], rateType, extraPaymentEffect);
                     // Rendered interest and balance are rounded to cents.
-                    close(row[6], expected, row[0] * 0.005 + 0.1);
-                    assert.ok(row[6] >= previousSavings);
-                    previousSavings = row[6];
+                    close(row[7], expected, row[0] * 0.005 + 0.1);
+                    assert.ok(row[7] >= previousSavings);
+                    previousSavings = row[7];
                     if (extraPaymentStrategy === 'increasing' && extraPaymentEffect === 'decreaseInstallment') {
                         assert.ok(row[4] <= 550);
                     }
                 }
                 assert.equal(rows.at(-1)[5], 0);
-                assert.equal(rows.at(-1)[6], savings);
+                assert.equal(rows.at(-1)[7], savings);
                 assert.equal(savingsText, summarySavingsText);
             });
 
             test(`${label}: no overpayments means zero savings on every payment`, () => {
                 const { rows, savings } = calculate({ ...options, extraPayment: 0 });
                 assert.ok(rows.length >= 300);
+                assert.ok(rows.every(row => row[7] === 0));
                 assert.ok(rows.every(row => row[6] === 0));
                 assert.equal(savings, 0);
             });
@@ -158,21 +164,23 @@ for (const rateType of ['equal', 'decreasing']) {
             rateType, extraPaymentEffect: 'decreaseInstallment',
             extraPaymentStrategy: 'increasing'
         });
-        assert.equal(fixed.rows[0][6], increasing.rows[0][6]);
+        assert.equal(fixed.rows[0][7], increasing.rows[0][7]);
+        assert.equal(fixed.rows[0][6], 500);
+        assert.equal(increasing.rows[0][6], 500);
         assert.ok(increasing.savings > fixed.savings);
     });
 
     test(`${rateType}: repayment on the first payment saves all future interest`, () => {
         const { rows, savings } = calculate({ rateType, extraPayment: 300000 });
         assert.equal(rows.length, 1);
-        assert.equal(rows[0][6], savings);
+        assert.equal(rows[0][7], savings);
         assert.ok(savings > 0);
     });
 
     test(`${rateType}: one-month loan has no future interest to save`, () => {
         const { rows, savings } = calculate({ rateType, period: 1 });
         assert.equal(rows.length, 1);
-        assert.equal(rows[0][6], 0);
+        assert.equal(rows[0][7], 0);
         close(savings, 0);
     });
 }

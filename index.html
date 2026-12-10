@@ -978,6 +978,7 @@
                                             <th>Odsetki</th>
                                             <th>Nadpłata</th>
                                             <th>Pozostały dług</th>
+                                            <th>Suma nadpłat</th>
                                             <th>Oszczędność na odsetkach (narastająco)</th>
                                         </tr>
                                     </thead>
@@ -1238,6 +1239,7 @@
                             principal: principal,
                             interest: interest,
                             extraPayment: currentExtraPayment,
+                            cumulativeExtraPayment: cumulativeExtraPayment,
                             remainingBalance: Math.max(0, remainingBalance),
                             // Uwzględniamy także przyszłe odsetki uniknięte dzięki już dokonanym nadpłatom.
                             cumulativeSavings: Math.max(0,
@@ -1303,6 +1305,7 @@
                             <td>${formatNumber(entry.interest)} PLN</td>
                             <td>${formatNumber(entry.extraPayment)} PLN</td>
                             <td>${formatNumber(entry.remainingBalance)} PLN</td>
+                            <td>${formatNumber(entry.cumulativeExtraPayment)} PLN</td>
                             <td>${formatNumber(entry.cumulativeSavings)} PLN</td>
                         `;
                         scheduleBody.appendChild(row);

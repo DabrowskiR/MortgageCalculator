@@ -769,7 +769,7 @@
                     <div class="form-group">
                         <label class="label" for="period">Okres kredytowania (miesiące)</label>
                         <div class="input-wrapper">
-                            <input type="number" id="period" class="input" min="1" max="35" step="1" value="300">
+                            <input type="number" id="period" class="input" min="1" max="420" step="1" value="300">
                         </div>
                         <div id="period-error" class="error-message"></div>
                     </div>
@@ -796,6 +796,26 @@
                 </div>
 
                 <div class="accent-section">
+                    <div class="form-group">
+                        <label class="label" for="calculationMode">Tryb obliczeń</label>
+                        <div class="input-wrapper">
+                            <select id="calculationMode" class="select">
+                                <option value="manual">Podaj kwotę nadpłaty</option>
+                                <option value="target">Wylicz nadpłatę dla wybranego terminu spłaty</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div id="target-options" style="display: none;">
+                        <div class="form-group">
+                            <label class="label" for="targetMonths">Za ile miesięcy chcesz spłacić kredyt?</label>
+                            <div class="input-wrapper">
+                                <input type="number" id="targetMonths" class="input" min="1" max="300" step="1" value="120" aria-describedby="target-months-help target-months-error">
+                            </div>
+                            <p id="target-months-help">Wyliczymy stałą miesięczną nadpłatę od pierwszej raty, skracając okres kredytu. Zakładamy niezmienne oprocentowanie. Ostatnia nadpłata może być niższa.</p>
+                            <div id="target-months-error" class="error-message" role="alert"></div>
+                        </div>
+                    </div>
+                    <div id="manual-options">
                     <div class="form-grid">
                         <div class="form-group">
                             <label class="label" for="extraPayment">Miesięczna nadpłata (PLN)</label>
@@ -832,6 +852,7 @@
                         </div>
                         <div class="error-message"></div>
                     </div>
+                    </div>
                 </div>
 
                 <button id="calculate" class="button button-full mt-8">
@@ -850,6 +871,14 @@
             <div id="results" class="results">
                 <!-- Karty informacyjne -->
                 <div class="info-grid">
+                    <div class="info-card" id="target-extra-card" style="display: none;">
+                        <p class="info-card-title">Wymagana miesięczna nadpłata</p>
+                        <p class="info-card-value" id="info-required-extra">-</p>
+                    </div>
+                    <div class="info-card" id="target-total-card" style="display: none;">
+                        <p class="info-card-title">Pierwsza rata razem z nadpłatą</p>
+                        <p class="info-card-value" id="info-target-payment">-</p>
+                    </div>
                     <div class="info-card">
                         <p class="info-card-title">Rata początkowa</p>
                         <p class="info-card-value" id="info-installment">-</p>
@@ -1075,7 +1104,7 @@
                 let isValid = true;
                 const amount = parseFloat(document.getElementById('amount').value);
                 const interest = parseFloat(document.getElementById('interest').value);
-                const period = parseInt(document.getElementById('period').value);
+                const period = Number(document.getElementById('period').value);
                 const amountError = document.getElementById('amount-error');
                 const interestError = document.getElementById('interest-error');
                 const periodError = document.getElementById('period-error');
@@ -1095,17 +1124,30 @@
                     isValid = false;
                 }
                 
-                if (isNaN(period) || period <= 0 || period > 420) {
+                if (!Number.isInteger(period) || period <= 0 || period > 420) {
                     periodError.textContent = 'Podaj prawidłowy okres (1-420 miesięcy)';
                     isValid = false;
                 }
                 
+                const targetError = document.getElementById('target-months-error');
+                targetError.textContent = '';
+                if (document.getElementById('calculationMode').value === 'target') {
+                    const targetMonths = Number(document.getElementById('targetMonths').value);
+                    if (!Number.isInteger(targetMonths) || targetMonths < 1 || targetMonths > period) {
+                        targetError.textContent = 'Podaj pełną liczbę miesięcy od 1 do okresu kredytowania.';
+                        isValid = false;
+                    }
+                }
+
                 return isValid;
             }
             
             // Obliczanie rat i harmonogramu
             function calculateLoan() {
-                if (!validateForm()) return;
+                if (!validateForm()) {
+                    document.getElementById('results').classList.remove('visible');
+                    return;
+                }
                 
                 // Pokaż animację ładowania
                 document.getElementById('calculate').classList.add('pulsing');
@@ -1117,9 +1159,11 @@
                     const months = parseInt(document.getElementById('period').value);
                     const monthlyInterest = annualInterest / 12 / 100;
                     const rateType = document.getElementById('rateType').value;
-                    const extraPayment = parseFloat(document.getElementById('extraPayment').value) || 0;
-                    const extraPaymentEffect = document.getElementById('extraPaymentEffect').value;
-                    const extraPaymentStrategy = document.getElementById('extraPaymentStrategy').value;
+                    const targetMode = document.getElementById('calculationMode').value === 'target';
+                    const targetMonths = Number(document.getElementById('targetMonths').value);
+                    const extraPaymentEffect = targetMode ? 'shortenPeriod' : document.getElementById('extraPaymentEffect').value;
+                    const extraPaymentStrategy = targetMode ? 'fixed' : document.getElementById('extraPaymentStrategy').value;
+                    let extraPayment = parseFloat(document.getElementById('extraPayment').value) || 0;
                     
                     let remainingBalance = amount;
                     let installment = 0;
@@ -1146,6 +1190,19 @@
                     }
                     
                     firstInstallment = installment;
+
+                    if (targetMode) {
+                        // Raty równe: różnica rat annuitetowych dla obu okresów.
+                        // Raty malejące: różnica stałych części kapitałowych.
+                        const factor = Math.pow(1 + monthlyInterest, targetMonths);
+                        const requiredExtra = rateType === 'equal'
+                            ? amount * monthlyInterest * factor / (factor - 1) - initialInstallment
+                            : amount / targetMonths - amount / months;
+                        // Zaokrąglenie w górę do grosza zapewnia spłatę najpóźniej w terminie.
+                        extraPayment = targetMonths === months ? 0
+                            : Math.max(0, Math.ceil(requiredExtra * 100) / 100);
+                        currentExtraPayment = extraPayment;
+                    }
                     
                     // Całkowity koszt odsetek bez nadpłat
                     let balanceWithoutExtra = amount;
@@ -1224,13 +1281,14 @@
                         totalInterest += interest;
                         
                         if (principal + currentExtraPayment >= remainingBalance) {
-                            // Ostatnia rata obejmuje całe pozostałe saldo
-                            currentExtraPayment = 0;
-                            principal = remainingBalance;
+                            // Ostatnia nadpłata pokrywa tylko saldo ponad zwykłą część kapitałową.
+                            principal = Math.min(principal, remainingBalance);
+                            currentExtraPayment = Math.max(0, remainingBalance - principal);
                             installment = principal + interest;
                         }
                         
                         remainingBalance -= (principal + currentExtraPayment);
+                        if (remainingBalance < 1e-6) remainingBalance = 0;
                         cumulativeExtraPayment += currentExtraPayment;
                         
                         schedule.push({
@@ -1264,6 +1322,11 @@
                     document.getElementById('summary-total-amount').textContent = formatNumber(amount + totalInterestWithoutExtra) + ' PLN';
                     
                     // Aktualizacja kart informacyjnych
+                    document.getElementById('target-extra-card').style.display = targetMode ? 'flex' : 'none';
+                    document.getElementById('target-total-card').style.display = targetMode ? 'flex' : 'none';
+                    document.getElementById('info-required-extra').textContent = formatNumber(extraPayment) + ' PLN';
+                    document.getElementById('info-target-payment').textContent =
+                        formatNumber(schedule[0].installment + schedule[0].extraPayment) + ' PLN';
                     document.getElementById('info-installment').textContent = formatNumber(firstInstallment) + ' PLN';
                     document.getElementById('info-total-interest').textContent = formatNumber(totalInterestWithoutExtra) + ' PLN';
                     document.getElementById('info-time').textContent = Math.floor(months / 12) + ' lat ' + (months % 12) + ' mies. (' + months + ' mies.)';
@@ -1340,6 +1403,22 @@
             
             // Nasłuchuj zmian w strategii nadpłat
             extraPaymentStrategy.addEventListener('change', toggleMaxExtraPaymentVisibility);
+
+            const calculationMode = document.getElementById('calculationMode');
+            function toggleCalculationMode() {
+                const targetMode = calculationMode.value === 'target';
+                document.getElementById('target-options').style.display = targetMode ? 'block' : 'none';
+                document.getElementById('manual-options').style.display = targetMode ? 'none' : 'block';
+                // Po zmianie trybu poprzednie wyniki nie opisują już bieżącego formularza.
+                document.getElementById('results').classList.remove('visible');
+            }
+            calculationMode.addEventListener('change', toggleCalculationMode);
+            toggleCalculationMode();
+            function updateTargetLimit() {
+                document.getElementById('targetMonths').max = document.getElementById('period').value;
+            }
+            document.getElementById('period').addEventListener('input', updateTargetLimit);
+            updateTargetLimit();
             
             // Efekty animacji przy najechaniu na pola
             document.querySelectorAll('.input, .select').forEach(input => {

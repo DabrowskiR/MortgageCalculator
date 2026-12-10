@@ -12,7 +12,8 @@ function calculate(overrides = {}) {
     const values = {
         amount: 300000, interest: 7.5, period: 300, rateType: 'equal',
         extraPayment: 500, extraPaymentEffect: 'shortenPeriod',
-        extraPaymentStrategy: 'fixed', maxExtraPayment: 2000, ...overrides
+        extraPaymentStrategy: 'fixed', maxExtraPayment: 2000,
+        calculationMode: 'manual', targetMonths: 120, ...overrides
     };
     const elements = new Map();
     function element(id) {
@@ -50,7 +51,8 @@ function calculate(overrides = {}) {
     const savings = Number(element('info-savings').textContent
         .replace(/\s|PLN/g, '').replace(',', '.'));
     return {
-        rows, savings,
+        rows, savings, elements,
+        requiredExtra: Number(element('info-required-extra').textContent.replace(/\s|PLN/g, '').replace(',', '.')),
         savingsText: element('info-savings').textContent,
         summarySavingsText: element('summary-interest-saved').textContent
     };
@@ -104,7 +106,7 @@ test('decreasing installments: hand-calculated savings include avoided future in
         rateType: 'decreasing', extraPayment: 100
     });
     assert.deepEqual(rows.map(row => row[7]), [11, 20, 27, 32, 35, 36]);
-    assert.deepEqual(rows.map(row => row[6]), [100, 200, 300, 400, 500, 500]);
+    assert.deepEqual(rows.map(row => row[6]), [100, 200, 300, 400, 500, 600]);
     assert.equal(rows.at(-1)[5], 0);
     assert.equal(savings, 36);
     assert.equal(rows.at(-1)[7], savings);
@@ -155,6 +157,85 @@ for (const rateType of ['equal', 'decreasing']) {
             });
         }
     }
+}
+
+for (const rateType of ['equal', 'decreasing']) {
+    for (const targetMonths of [1, 60, 120, 299, 300]) {
+        test(`${rateType}: target mode repays within ${targetMonths} months`, () => {
+            const { rows, savings, requiredExtra, elements } = calculate({
+                calculationMode: 'target', rateType, targetMonths,
+                // Manual controls must not affect the target calculation.
+                extraPayment: 1, extraPaymentEffect: 'decreaseInstallment',
+                extraPaymentStrategy: 'increasing', maxExtraPayment: 1
+            });
+            assert.equal(rows.length, targetMonths);
+            assert.equal(rows.at(-1)[5], 0);
+            assert.equal(rows.at(-1)[7], savings);
+            assert.equal(elements.get('target-extra-card').style.display, 'flex');
+            const rate = 0.075 / 12;
+            const payment = n => 300000 * rate / (1 - (1 + rate) ** -n);
+            const expected = targetMonths === 300 ? 0 : Math.ceil(100 * (rateType === 'equal'
+                ? payment(targetMonths) - payment(300)
+                : 300000 / targetMonths - 1000)) / 100;
+            close(requiredExtra, expected);
+            let totalExtra = 0;
+            let totalPrincipal = 0;
+            for (const [index, row] of rows.entries()) {
+                assert.ok(row.every(Number.isFinite));
+                assert.ok(row[4] >= 0 && row[4] <= requiredExtra + 0.01);
+                if (index < rows.length - 1) close(row[4], requiredExtra);
+                close(row[1], row[2] + row[3]);
+                totalExtra += row[4];
+                totalPrincipal += row[2] + row[4];
+                close(row[6], totalExtra, rows.length * 0.005 + 0.011);
+            }
+            close(totalPrincipal, 300000, rows.length * 0.01 + 0.011);
+            if (targetMonths === 300) assert.equal(requiredExtra, 0);
+        });
+    }
+}
+
+for (const targetMonths of [0, -1, 301, 1.5, '', 'abc']) {
+    test(`target mode rejects invalid deadline: ${JSON.stringify(targetMonths)}`, () => {
+        const { rows, elements } = calculate({ calculationMode: 'target', targetMonths });
+        assert.equal(rows.length, 0);
+        assert.ok(elements.get('target-months-error').textContent.length > 0);
+    });
+}
+
+test('switching calculation modes restores manual controls and values', () => {
+    const { elements } = calculate({ calculationMode: 'target', extraPayment: 750 });
+    const mode = elements.get('calculationMode');
+    assert.equal(elements.get('manual-options').style.display, 'none');
+    assert.equal(elements.get('target-options').style.display, 'block');
+    mode.value = 'manual';
+    mode.handlers.change();
+    assert.equal(elements.get('manual-options').style.display, 'block');
+    assert.equal(elements.get('target-options').style.display, 'none');
+    assert.equal(elements.get('extraPayment').value, '750');
+});
+
+test('target mode: hand-calculated decreasing loan needs 100 PLN extra for six months', () => {
+    const { rows, requiredExtra } = calculate({
+        amount: 1200, interest: 12, period: 12, rateType: 'decreasing',
+        calculationMode: 'target', targetMonths: 6
+    });
+    assert.equal(requiredExtra, 100);
+    assert.equal(rows.length, 6);
+    assert.deepEqual(rows.map(row => row[4]), [100, 100, 100, 100, 100, 100]);
+    assert.equal(rows.at(-1)[6], 600);
+});
+
+for (const rateType of ['equal', 'decreasing']) {
+    test(`${rateType}: target mode handles a 35-year loan and small annual interest`, () => {
+        const { rows } = calculate({
+            calculationMode: 'target', rateType, period: 420,
+            targetMonths: 240, interest: 0.1
+        });
+        assert.equal(rows.length, 240);
+        assert.equal(rows.at(-1)[5], 0);
+        assert.ok(rows.every(row => row.every(Number.isFinite)));
+    });
 }
 
 for (const rateType of ['equal', 'decreasing']) {

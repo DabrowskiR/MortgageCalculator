@@ -49,7 +49,11 @@ function calculate(overrides = {}) {
     );
     const savings = Number(element('info-savings').textContent
         .replace(/\s|PLN/g, '').replace(',', '.'));
-    return { rows, savings };
+    return {
+        rows, savings,
+        savingsText: element('info-savings').textContent,
+        summarySavingsText: element('summary-interest-saved').textContent
+    };
 }
 
 function close(actual, expected, tolerance = 0.011) {
@@ -71,15 +75,38 @@ function baselineInterest(amount, monthlyRate, months, paidMonths, rateType) {
     return count * payment - (amount - balance);
 }
 
-test('decreasing installments: hand-calculated savings exclude future interest', () => {
+// Closed-form cost after stopping overpayments at a selected payment.
+function futureInterest(balance, paidMonths, rateType, effect) {
+    if (balance === 0) return 0;
+    const rate = 0.075 / 12;
+    const remaining = 300 - paidMonths;
+    if (effect === 'decreaseInstallment') {
+        if (rateType === 'decreasing') return balance * rate * (remaining + 1) / 2;
+        const factor = (1 + rate) ** remaining;
+        return remaining * balance * rate * factor / (factor - 1) - balance;
+    }
+    if (rateType === 'decreasing') {
+        const count = Math.ceil(balance / 1000);
+        return rate * (count * balance - 1000 * count * (count - 1) / 2);
+    }
+    const factor = (1 + rate) ** 300;
+    const payment = 300000 * rate * factor / (factor - 1);
+    const count = -Math.log1p(-balance * rate / payment) / Math.log1p(rate);
+    const fullPayments = Math.max(0, Math.ceil(count - 1e-8) - 1);
+    const growth = (1 + rate) ** fullPayments;
+    const finalBalance = balance * growth - payment * (growth - 1) / rate;
+    return fullPayments * payment + finalBalance * (1 + rate) - balance;
+}
+
+test('decreasing installments: hand-calculated savings include avoided future interest', () => {
     const { rows, savings } = calculate({
         amount: 1200, interest: 12, period: 12,
         rateType: 'decreasing', extraPayment: 100
     });
-    assert.deepEqual(rows.map(row => row[6]), [0, 1, 3, 6, 10, 15]);
+    assert.deepEqual(rows.map(row => row[6]), [11, 20, 27, 32, 35, 36]);
     assert.equal(rows.at(-1)[5], 0);
     assert.equal(savings, 36);
-    assert.ok(rows.at(-1)[6] < savings);
+    assert.equal(rows.at(-1)[6], savings);
 });
 
 for (const rateType of ['equal', 'decreasing']) {
@@ -88,21 +115,21 @@ for (const rateType of ['equal', 'decreasing']) {
             const options = { rateType, extraPaymentEffect, extraPaymentStrategy };
             const label = Object.values(options).join(' / ');
 
-            test(`${label}: cumulative savings match interest through the same payment`, () => {
-                const { rows, savings } = calculate({ ...options, maxExtraPayment: 550 });
+            test(`${label}: savings include only completed overpayments and match the final tile`, () => {
+                const { rows, savings, savingsText, summarySavingsText } = calculate({ ...options, maxExtraPayment: 550 });
                 assert.ok(rows.length > 1);
-                close(rows[0][6], 0);
-                close(rows[1][6], 500 * 0.075 / 12);
+                assert.ok(rows[0][6] > 0);
+                assert.ok(rows[0][6] < savings);
                 let paidInterest = 0;
                 let previousSavings = 0;
                 for (const row of rows) {
                     assert.equal(row.length, 7);
                     assert.ok(row.every(Number.isFinite));
                     paidInterest += row[3];
-                    const expected = baselineInterest(300000, 0.075 / 12, 300, row[0], rateType)
-                        - paidInterest;
-                    // The rendered monthly interest has already been rounded to cents.
-                    close(row[6], expected, rows.length * 0.005 + 0.011);
+                    const expected = baselineInterest(300000, 0.075 / 12, 300, 300, rateType)
+                        - paidInterest - futureInterest(row[5], row[0], rateType, extraPaymentEffect);
+                    // Rendered interest and balance are rounded to cents.
+                    close(row[6], expected, row[0] * 0.005 + 0.1);
                     assert.ok(row[6] >= previousSavings);
                     previousSavings = row[6];
                     if (extraPaymentStrategy === 'increasing' && extraPaymentEffect === 'decreaseInstallment') {
@@ -110,8 +137,8 @@ for (const rateType of ['equal', 'decreasing']) {
                     }
                 }
                 assert.equal(rows.at(-1)[5], 0);
-                assert.ok(rows.at(-1)[6] <= savings + 0.01);
-                if (rows.length < 300) assert.ok(rows.at(-1)[6] < savings);
+                assert.equal(rows.at(-1)[6], savings);
+                assert.equal(savingsText, summarySavingsText);
             });
 
             test(`${label}: no overpayments means zero savings on every payment`, () => {
@@ -125,10 +152,20 @@ for (const rateType of ['equal', 'decreasing']) {
 }
 
 for (const rateType of ['equal', 'decreasing']) {
-    test(`${rateType}: repayment on the first payment has no realized interest savings`, () => {
+    test(`${rateType}: the first payment does not count planned future overpayments`, () => {
+        const fixed = calculate({ rateType, extraPaymentEffect: 'decreaseInstallment' });
+        const increasing = calculate({
+            rateType, extraPaymentEffect: 'decreaseInstallment',
+            extraPaymentStrategy: 'increasing'
+        });
+        assert.equal(fixed.rows[0][6], increasing.rows[0][6]);
+        assert.ok(increasing.savings > fixed.savings);
+    });
+
+    test(`${rateType}: repayment on the first payment saves all future interest`, () => {
         const { rows, savings } = calculate({ rateType, extraPayment: 300000 });
         assert.equal(rows.length, 1);
-        assert.equal(rows[0][6], 0);
+        assert.equal(rows[0][6], savings);
         assert.ok(savings > 0);
     });
 

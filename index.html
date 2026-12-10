@@ -967,7 +967,7 @@
                     <!-- Zakładka harmonogramu -->
                     <div id="schedule" class="tab-content">
                         <div class="card">
-                            <p>Oszczędność narastająco to różnica między sumą odsetek bez nadpłat i z nadpłatami do danej raty włącznie. Nie obejmuje przyszłych odsetek, więc przy wcześniejszej spłacie może być niższa od oszczędności za cały okres kredytu.</p>
+                            <p>Oszczędność narastająco pokazuje łączną oszczędność na odsetkach dzięki nadpłatom dokonanym do danej raty włącznie, przy założeniu braku kolejnych nadpłat. Uwzględnia także przyszłe odsetki, których dzięki tym nadpłatom już nie zapłacisz. Ostatni wiersz odpowiada oszczędności w podsumowaniu.</p>
                             <div class="table-container">
                                 <table class="table">
                                     <thead>
@@ -1125,7 +1125,6 @@
                     let firstInstallment = 0;
                     let totalInterest = 0;
                     let totalInterestWithoutExtra = 0;
-                    const cumulativeInterestWithoutExtra = [];
                     let monthCount = 0;
                     let cumulativeExtraPayment = 0;
                     let currentExtraPayment = extraPayment;
@@ -1147,7 +1146,7 @@
                     
                     firstInstallment = installment;
                     
-                    // Harmonogram bazowy bez nadpłat do porównania na ten sam miesiąc
+                    // Całkowity koszt odsetek bez nadpłat
                     let balanceWithoutExtra = amount;
                     for (let i = 1; i <= months; i++) {
                         const interest = balanceWithoutExtra * monthlyInterest;
@@ -1155,8 +1154,36 @@
                             ? initialInstallment - interest
                             : amount / months;
                         totalInterestWithoutExtra += interest;
-                        cumulativeInterestWithoutExtra.push(totalInterestWithoutExtra);
                         balanceWithoutExtra = Math.max(0, balanceWithoutExtra - principal);
+                    }
+
+                    // Koszt dalszej spłaty, jeśli po tej racie nie będzie już nadpłat.
+                    // Zachowujemy wybrany skutek dotychczasowych nadpłat.
+                    function interestWithoutFurtherExtraPayments(balance, paidMonths) {
+                        if (balance <= 0) return 0;
+                        const remainingMonths = months - paidMonths;
+                        let futureInstallment = initialInstallment;
+                        let futurePrincipal = amount / months;
+
+                        if (extraPaymentEffect === 'decreaseInstallment' && remainingMonths > 0) {
+                            if (rateType === 'equal') {
+                                const factor = Math.pow(1 + monthlyInterest, remainingMonths);
+                                futureInstallment = balance * monthlyInterest * factor / (factor - 1);
+                            } else {
+                                futurePrincipal = balance / remainingMonths;
+                            }
+                        }
+
+                        let futureInterest = 0;
+                        for (let i = 0; balance > 0 && i < months; i++) {
+                            const interest = balance * monthlyInterest;
+                            const principal = rateType === 'equal'
+                                ? futureInstallment - interest
+                                : futurePrincipal;
+                            futureInterest += interest;
+                            balance = Math.max(0, balance - principal);
+                        }
+                        return futureInterest;
                     }
                     
                     // Symulacja z nadpłatami
@@ -1212,9 +1239,10 @@
                             interest: interest,
                             extraPayment: currentExtraPayment,
                             remainingBalance: Math.max(0, remainingBalance),
-                            // Nadpłata zmniejsza odsetki od kolejnej raty.
+                            // Uwzględniamy także przyszłe odsetki uniknięte dzięki już dokonanym nadpłatom.
                             cumulativeSavings: Math.max(0,
-                                cumulativeInterestWithoutExtra[Math.min(monthCount, months) - 1] - totalInterest)
+                                totalInterestWithoutExtra - totalInterest
+                                - interestWithoutFurtherExtraPayments(remainingBalance, monthCount))
                         });
                         
                         if (remainingBalance <= 0) {
@@ -1222,6 +1250,8 @@
                         }
                     }
                     
+                    const interestSavings = Math.max(0, totalInterestWithoutExtra - totalInterest);
+
                     // Wyświetlanie podsumowania
                     document.getElementById('summary-amount').textContent = formatNumber(amount) + ' PLN';
                     document.getElementById('summary-interest').textContent = annualInterest.toFixed(2) + '%';
@@ -1249,11 +1279,11 @@
                                 'Zwiększająca się nadpłata (max: ' + formatNumber(maxExtraPayment) + ' PLN)';
                         }
                         document.getElementById('summary-new-period').textContent = Math.floor(monthCount / 12) + ' lat ' + (monthCount % 12) + ' mies. (' + monthCount + ' mies.)';
-                        document.getElementById('summary-interest-saved').textContent = formatNumber(totalInterestWithoutExtra - totalInterest) + ' PLN';
+                        document.getElementById('summary-interest-saved').textContent = formatNumber(interestSavings) + ' PLN';
                         document.getElementById('summary-time-saved').textContent = (months - monthCount) + ' miesięcy';
                         
                         // Aktualizacja karty oszczędności
-                        document.getElementById('info-savings').textContent = formatNumber(totalInterestWithoutExtra - totalInterest) + ' PLN';
+                        document.getElementById('info-savings').textContent = formatNumber(interestSavings) + ' PLN';
                         document.getElementById('info-time').textContent = Math.floor(monthCount / 12) + ' lat ' + (monthCount % 12) + ' mies.';
                     } else {
                         document.getElementById('extra-payment-summary').style.display = 'none';

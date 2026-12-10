@@ -3,29 +3,32 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Kalkulator kredytowy 2025</title>
+    <title>Kalkulator kredytowy</title>
     <style>
         :root {
-            --primary: #6366f1;
-            --primary-hover: #4f46e5;
-            --bg-light: #f8fafc;
-            --text-light: #1e293b;
-            --bg-dark: #0f172a;
-            --card-dark: #1e293b;
-            --text-dark: #e2e8f0;
-            --border-light: #e2e8f0;
-            --border-dark: #334155;
+            --brand: #075c4d;
+            --brand-hover: #034839;
+            --primary: var(--brand);
+            --primary-hover: var(--brand-hover);
+            --primary-rgb: 7, 92, 77;
+            --bg-light: #f5f7f9;
+            --text-light: #192d35;
+            --bg-dark: #102722;
+            --card-dark: #18352e;
+            --text-dark: #e6f0eb;
+            --border-light: #e6ecee;
+            --border-dark: #34554a;
             --input-bg-light: #ffffff;
-            --input-bg-dark: #1e293b;
+            --input-bg-dark: #18352e;
             --card-light: #ffffff;
-            --error: #ef4444;
-            --success: #10b981;
-            --shadow-light: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -2px rgba(0, 0, 0, 0.05);
+            --error: #b42318;
+            --success: #176f60;
+            --shadow-light: 0 12px 48px rgba(19, 46, 59, 0.05);
             --shadow-dark: 0 10px 15px -3px rgba(0, 0, 0, 0.5), 0 4px 6px -2px rgba(0, 0, 0, 0.3);
-            --secondary-light: #f1f5f9;
-            --secondary-dark: #334155;
-            --accent: #8b5cf6;
-            --accent-hover: #7c3aed;
+            --secondary-light: #e5f3ec;
+            --secondary-dark: #23483b;
+            --accent: #176f60;
+            --accent-hover: #034839;
         }
 
         /* Base Styles */
@@ -41,6 +44,13 @@
         }
 
         body.dark-mode {
+            --primary: #83c9ad;
+            --primary-hover: #a6ddc7;
+            --primary-rgb: 131, 201, 173;
+            --accent: #a6ddc7;
+            --accent-hover: #c7e9db;
+            --success: #83c9ad;
+            --error: #fda29b;
             background-color: var(--bg-dark);
             color: var(--text-dark);
         }
@@ -63,10 +73,7 @@
         .app-title {
             font-size: 1.75rem;
             font-weight: 700;
-            background: linear-gradient(90deg, var(--primary) 0%, var(--accent) 100%);
-            -webkit-background-clip: text;
-            background-clip: text;
-            -webkit-text-fill-color: transparent;
+            color: var(--primary);
             margin: 0;
         }
 
@@ -187,7 +194,7 @@
         .input:focus, .select:focus {
             outline: none;
             border-color: var(--primary);
-            box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.2);
+            box-shadow: 0 0 0 3px rgba(var(--primary-rgb), 0.2);
         }
 
         body.dark-mode .input, 
@@ -198,7 +205,7 @@
         }
 
         .select {
-            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='%236366f1'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M19 9l-7 7-7-7'%3E%3C/path%3E%3C/svg%3E");
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='%23075c4d'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M19 9l-7 7-7-7'%3E%3C/path%3E%3C/svg%3E");
             background-repeat: no-repeat;
             background-position: right 1rem center;
             background-size: 1rem;
@@ -206,7 +213,7 @@
         }
 
         body.dark-mode .select {
-            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='%23e2e8f0'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M19 9l-7 7-7-7'%3E%3C/path%3E%3C/svg%3E");
+            background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' fill='none' viewBox='0 0 24 24' stroke='%2383c9ad'%3E%3Cpath stroke-linecap='round' stroke-linejoin='round' stroke-width='2' d='M19 9l-7 7-7-7'%3E%3C/path%3E%3C/svg%3E");
         }
 
         .error-message {
@@ -228,25 +235,25 @@
             transition: all 0.2s ease;
             cursor: pointer;
             border: none;
-            background-color: var(--primary);
+            background-color: var(--brand);
             color: white;
-            box-shadow: 0 4px 6px -1px rgba(99, 102, 241, 0.2), 0 2px 4px -1px rgba(99, 102, 241, 0.1);
+            box-shadow: 0 4px 6px -1px rgba(var(--primary-rgb), 0.2), 0 2px 4px -1px rgba(var(--primary-rgb), 0.1);
         }
 
         .button:hover {
-            background-color: var(--primary-hover);
+            background-color: var(--brand-hover);
             transform: translateY(-2px);
-            box-shadow: 0 10px 15px -3px rgba(99, 102, 241, 0.3), 0 4px 6px -2px rgba(99, 102, 241, 0.15);
+            box-shadow: 0 10px 15px -3px rgba(var(--primary-rgb), 0.3), 0 4px 6px -2px rgba(var(--primary-rgb), 0.15);
         }
 
         .button:active {
             transform: translateY(0);
-            box-shadow: 0 4px 6px -1px rgba(99, 102, 241, 0.2), 0 2px 4px -1px rgba(99, 102, 241, 0.1);
+            box-shadow: 0 4px 6px -1px rgba(var(--primary-rgb), 0.2), 0 2px 4px -1px rgba(var(--primary-rgb), 0.1);
         }
 
         .button:focus {
             outline: none;
-            box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.4);
+            box-shadow: 0 0 0 3px rgba(var(--primary-rgb), 0.4);
         }
 
         .button-icon {
@@ -513,7 +520,7 @@
         }
 
         .table th {
-            background-color: var(--primary);
+            background-color: var(--brand);
             color: white;
             font-weight: 500;
             padding: 1rem;
@@ -559,11 +566,11 @@
         }
 
         .table tr:hover {
-            background-color: rgba(99, 102, 241, 0.05);
+            background-color: rgba(var(--primary-rgb), 0.05);
         }
 
         body.dark-mode .table tr:hover {
-            background-color: rgba(99, 102, 241, 0.1);
+            background-color: rgba(var(--primary-rgb), 0.1);
         }
 
         /* Footer Styles */
@@ -721,7 +728,7 @@
 <body>
     <div class="container">
         <header class="app-header">
-            <h1 class="app-title">Kalkulator kredytowy 2025</h1>
+            <h1 class="app-title">Kalkulator kredytowy</h1>
             <button class="theme-toggle" id="themeToggle" aria-label="Przełącz motyw">
                 <svg class="theme-icon" viewBox="0 0 24 24">
                     <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"></path>
@@ -1022,7 +1029,7 @@
         </main>
 
         <footer class="app-footer">
-            <p>Kalkulator kredytowy 2025 | Wszystkie obliczenia mają charakter poglądowy</p>
+            <p>Kalkulator kredytowy | Wszystkie obliczenia mają charakter poglądowy</p>
         </footer>
     </div>
 

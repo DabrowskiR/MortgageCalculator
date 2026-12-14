@@ -900,8 +900,9 @@
                 <!-- Karty informacyjne -->
                 <div class="info-grid">
                     <div class="info-card" id="one-time-card" style="display: none;">
-                        <p class="info-card-title">Oszczędność z jednorazowej nadpłaty</p>
+                        <p class="info-card-title">Jednorazowa wpłata: odsetki zaoszczędzone do ostatniej raty</p>
                         <p class="info-card-value success" id="info-one-time-savings">-</p>
+                        <p>Prognoza za cały okres: <strong id="info-one-time-projected-savings">-</strong></p>
                         <p id="info-one-time-status"></p>
                     </div>
                     <div class="info-card" id="target-extra-card" style="display: none;">
@@ -925,8 +926,12 @@
                         <p class="info-card-value" id="info-time">-</p>
                     </div>
                     <div class="info-card">
-                        <p class="info-card-title">Oszczędność z nadpłat</p>
+                        <p class="info-card-title">Prognozowana oszczędność za cały okres</p>
                         <p class="info-card-value success" id="info-savings">-</p>
+                    </div>
+                    <div class="info-card">
+                        <p class="info-card-title">Odsetki zaoszczędzone do ostatniej raty</p>
+                        <p class="info-card-value success" id="info-realized-savings">-</p>
                     </div>
 
                 </div>
@@ -1013,7 +1018,7 @@
                                             <span class="summary-value" id="summary-new-period">-</span>
                                         </li>
                                         <li class="summary-item">
-                                            <span class="summary-label">Oszczędność na odsetkach:</span>
+                                            <span class="summary-label">Prognozowana oszczędność za cały okres:</span>
                                             <span class="summary-value success" id="summary-interest-saved">-</span>
                                         </li>
                                         <li class="summary-item">
@@ -1029,8 +1034,8 @@
                     <!-- Zakładka harmonogramu -->
                     <div id="schedule" class="tab-content">
                         <div class="card">
-                            <p>Oszczędność narastająco pokazuje łączną oszczędność na odsetkach dzięki nadpłatom dokonanym do danej raty włącznie, przy założeniu braku kolejnych nadpłat. Uwzględnia także przyszłe odsetki, których dzięki tym nadpłatom już nie zapłacisz. Ostatni wiersz odpowiada oszczędności w podsumowaniu.</p>
-                            <p>Kolumna oszczędności z jednorazowej wpłaty porównuje te same dokonane nadpłaty miesięczne z tą wpłatą i bez niej, również bez kolejnych nadpłat. Kwota 0 przed wpłatą nie uwzględnia jeszcze jej planowanego efektu. Suma nadpłat obejmuje wpłaty miesięczne i jednorazową; osobnej oszczędności nie należy ponownie dodawać do oszczędności łącznej.</p>
+                            <p>Oszczędność do danej raty to suma odsetek bez nadpłat do tego miesiąca minus suma odsetek z nadpłatami do tego samego miesiąca. Nie doliczamy przyszłych oszczędności. Nadpłata obniża odsetki od kolejnej raty.</p>
+                            <p>Kolumna jednorazowej wpłaty porównuje odsetki do tego samego miesiąca przy tych samych faktycznych nadpłatach miesięcznych, z jednorazową wpłatą i bez niej. Jest częścią oszczędności łącznej. Ostatni wiersz odpowiada kafelkowi „Odsetki zaoszczędzone do ostatniej raty”. Prognozy za cały okres uwzględniają także późniejsze miesiące pierwotnego kredytu, więc przy wcześniejszej spłacie mogą być wyższe.</p>
                             <div class="table-container">
                                 <table class="table">
                                     <thead>
@@ -1042,9 +1047,9 @@
                                             <th>Nadpłata miesięczna</th>
                                             <th>Pozostały dług</th>
                                             <th>Suma nadpłat</th>
-                                            <th>Oszczędność na odsetkach (narastająco)</th>
+                                            <th>Zaoszczędzone odsetki do tej raty</th>
                                             <th>Jednorazowa nadpłata</th>
-                                            <th>Oszczędność z jednorazowej nadpłaty (narastająco)</th>
+                                            <th>Jednorazowa wpłata: zaoszczędzone odsetki do tej raty</th>
                                         </tr>
                                     </thead>
                                     <tbody id="schedule-body">
@@ -1228,6 +1233,7 @@
                     let firstInstallment = 0;
                     let totalInterest = 0;
                     let totalInterestWithoutExtra = 0;
+                    const baselineCumulativeInterest = [];
                     let monthCount = 0;
                     let cumulativeExtraPayment = 0;
                     let currentExtraPayment = extraPayment;
@@ -1273,6 +1279,7 @@
                             ? initialInstallment - interest
                             : amount / months;
                         totalInterestWithoutExtra += interest;
+                        baselineCumulativeInterest.push(totalInterestWithoutExtra);
                         balanceWithoutExtra = Math.max(0, balanceWithoutExtra - principal);
                     }
 
@@ -1365,10 +1372,8 @@
                         balanceWithoutOneTime = Math.max(0, balanceWithoutOneTime
                             - comparison.principal - currentExtraPayment);
                         if (balanceWithoutOneTime < 1e-6) balanceWithoutOneTime = 0;
-                        const futureInterest = interestWithoutFurtherExtraPayments(remainingBalance, monthCount);
                         const cumulativeOneTimeSavings = appliedOneTimePayment > 0 ? Math.max(0,
-                            interestWithoutOneTime + interestWithoutFurtherExtraPayments(balanceWithoutOneTime, monthCount)
-                            - totalInterest - futureInterest) : 0;
+                            interestWithoutOneTime - totalInterest) : 0;
                         
                         schedule.push({
                             month: monthCount,
@@ -1380,10 +1385,9 @@
                             oneTimePayment: oneTimeForMonth,
                             cumulativeOneTimeSavings: cumulativeOneTimeSavings,
                             remainingBalance: Math.max(0, remainingBalance),
-                            // Uwzględniamy także przyszłe odsetki uniknięte dzięki już dokonanym nadpłatom.
+                            // Porównujemy wyłącznie odsetki naliczone do tego samego miesiąca.
                             cumulativeSavings: Math.max(0,
-                                totalInterestWithoutExtra - totalInterest
-                                - futureInterest)
+                                baselineCumulativeInterest[Math.min(monthCount, months) - 1] - totalInterest)
                         });
                         
                         if (remainingBalance <= 0) {
@@ -1392,6 +1396,9 @@
                     }
                     
                     const interestSavings = Math.max(0, totalInterestWithoutExtra - totalInterest);
+                    const projectedOneTimeSavings = appliedOneTimePayment > 0 ? Math.max(0,
+                        interestWithoutOneTime + interestWithoutFurtherExtraPayments(balanceWithoutOneTime, monthCount)
+                        - totalInterest) : 0;
 
                     // Wyświetlanie podsumowania
                     document.getElementById('summary-amount').textContent = formatNumber(amount) + ' PLN';
@@ -1411,6 +1418,10 @@
                     document.getElementById('one-time-card').style.display = oneTimePayment > 0 ? 'flex' : 'none';
                     document.getElementById('info-one-time-savings').textContent =
                         formatNumber(schedule[schedule.length - 1].cumulativeOneTimeSavings) + ' PLN';
+                    document.getElementById('info-one-time-projected-savings').textContent =
+                        formatNumber(projectedOneTimeSavings) + ' PLN';
+                    document.getElementById('info-realized-savings').textContent =
+                        formatNumber(schedule[schedule.length - 1].cumulativeSavings) + ' PLN';
                     document.getElementById('info-one-time-status').textContent = appliedOneTimePayment > 0
                         ? 'Uwzględniona wpłata: ' + formatNumber(appliedOneTimePayment) + ' PLN przy racie ' + oneTimeMonth + '.'
                         : 'Wpłata nie została wykorzystana — kredyt spłacono wcześniej zwykłymi ratami lub nadpłatami miesięcznymi.';

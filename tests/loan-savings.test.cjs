@@ -13,7 +13,8 @@ function calculate(overrides = {}) {
         amount: 300000, interest: 7.5, period: 300, rateType: 'equal',
         extraPayment: 500, extraPaymentEffect: 'shortenPeriod',
         extraPaymentStrategy: 'fixed', maxExtraPayment: 2000,
-        calculationMode: 'manual', targetMonths: 120, ...overrides
+        calculationMode: 'manual', targetMonths: 120,
+        oneTimePayment: 0, oneTimeMonth: 1, ...overrides
     };
     const elements = new Map();
     function element(id) {
@@ -52,6 +53,7 @@ function calculate(overrides = {}) {
         .replace(/\s|PLN/g, '').replace(',', '.'));
     return {
         rows, savings, elements,
+        oneTimeSavings: Number(element('info-one-time-savings').textContent.replace(/\s|PLN/g, '').replace(',', '.')),
         requiredExtra: Number(element('info-required-extra').textContent.replace(/\s|PLN/g, '').replace(',', '.')),
         savingsText: element('info-savings').textContent,
         summarySavingsText: element('summary-interest-saved').textContent
@@ -62,6 +64,172 @@ function close(actual, expected, tolerance = 0.011) {
     assert.ok(Number.isFinite(actual), `Non-finite result: ${actual}`);
     assert.ok(Math.abs(actual - expected) < tolerance,
         `Expected ${expected}, received ${actual}`);
+}
+
+test('one-time payment: hand-calculated decreasing loan saves 51 PLN', () => {
+    const { rows, savings, oneTimeSavings } = calculate({
+        amount: 1200, interest: 12, period: 12, rateType: 'decreasing',
+        extraPayment: 0, oneTimePayment: 600, oneTimeMonth: 1
+    });
+    assert.equal(rows.length, 6);
+    assert.deepEqual(rows.map(row => row[8]), [600, 0, 0, 0, 0, 0]);
+    assert.ok(rows.every(row => row[6] === 600 && row[7] === 51 && row[9] === 51));
+    assert.equal(savings, 51);
+    assert.equal(oneTimeSavings, 51);
+});
+
+test('one-time payment: savings start only at the selected payment', () => {
+    const { rows, savings, oneTimeSavings } = calculate({
+        amount: 1200, interest: 12, period: 12, rateType: 'decreasing',
+        extraPayment: 0, oneTimePayment: 600, oneTimeMonth: 3
+    });
+    assert.equal(rows.length, 6);
+    assert.deepEqual(rows.map(row => row[9]), [0, 0, 39, 39, 39, 39]);
+    assert.equal(rows[2][8], 600);
+    assert.equal(savings, 39);
+    assert.equal(oneTimeSavings, 39);
+});
+
+test('one-time payment: lower-installment effect has independently calculated savings', () => {
+    const { rows, savings, oneTimeSavings } = calculate({
+        amount: 1200, interest: 12, period: 12, rateType: 'decreasing',
+        extraPayment: 0, extraPaymentEffect: 'decreaseInstallment',
+        oneTimePayment: 600, oneTimeMonth: 1
+    });
+    assert.equal(rows.length, 12);
+    assert.equal(savings, 36);
+    assert.equal(oneTimeSavings, 36);
+});
+
+for (const rateType of ['equal', 'decreasing']) {
+    for (const extraPaymentEffect of ['shortenPeriod', 'decreaseInstallment']) {
+        for (const extraPaymentStrategy of ['fixed', 'increasing']) {
+            test(`${rateType}/${extraPaymentEffect}/${extraPaymentStrategy}: one-time payment and monthly payments reconcile`, () => {
+                const options = { rateType, extraPaymentEffect, extraPaymentStrategy };
+                const { rows, savings, oneTimeSavings } = calculate({ ...options, oneTimePayment: 20000, oneTimeMonth: 12 });
+                assert.equal(rows[11][8], 20000);
+                assert.ok(rows.slice(0, 11).every(row => row[9] === 0));
+                assert.equal(rows.at(-1)[7], savings);
+                assert.equal(rows.at(-1)[9], oneTimeSavings);
+                assert.ok(oneTimeSavings > 0 && oneTimeSavings <= savings);
+                let totalExtra = 0;
+                let principal = 0;
+                for (const row of rows) {
+                    assert.ok(row.every(Number.isFinite));
+                    totalExtra += row[4] + row[8];
+                    principal += row[2] + row[4] + row[8];
+                    close(row[6], totalExtra, rows.length * 0.005 + 0.011);
+                }
+                close(principal, 300000, rows.length * 0.01 + 0.011);
+                // Independent projection: replay the actual monthly amounts without the lump sum.
+                let comparisonBalance = 300000;
+                let comparisonInterest = 0;
+                let actualInterest = 0;
+                const rate = 0.075 / 12;
+                const originalPayment = 300000 * rate / (1 - (1 + rate) ** -300);
+                for (const row of rows) {
+                    const interest = comparisonBalance * rate;
+                    const n = 301 - row[0];
+                    const payment = extraPaymentEffect === 'decreaseInstallment'
+                        ? comparisonBalance * rate / (1 - (1 + rate) ** -n) : originalPayment;
+                    const principal = rateType === 'equal' ? payment - interest
+                        : extraPaymentEffect === 'decreaseInstallment' ? comparisonBalance / n : 1000;
+                    comparisonInterest += interest;
+                    actualInterest += row[3];
+                    comparisonBalance = Math.max(0, comparisonBalance - principal - row[4]);
+                }
+                close(oneTimeSavings, comparisonInterest
+                    + futureInterest(comparisonBalance, rows.length, rateType, extraPaymentEffect)
+                    - actualInterest, rows.length * 0.01 + 0.5);
+                if (extraPaymentStrategy === 'fixed' || extraPaymentEffect === 'shortenPeriod') {
+                    const without = calculate(options);
+                    for (const row of rows.slice(0, -1)) {
+                        // Same realized fixed monthly payments, no further payments after this row.
+                        close(row[9], row[7] - without.rows[row[0] - 1][7], 0.021);
+                    }
+                }
+            });
+        }
+    }
+    test(`${rateType}: target mode counts the one-time payment in the required monthly amount`, () => {
+        const base = calculate({ rateType, calculationMode: 'target', targetMonths: 120 });
+        const withOne = calculate({ rateType, calculationMode: 'target', targetMonths: 120, oneTimePayment: 50000, oneTimeMonth: 12 });
+        assert.ok(withOne.requiredExtra < base.requiredExtra);
+        assert.equal(withOne.rows.length, 120);
+        assert.equal(withOne.rows[11][8], 50000);
+        assert.equal(withOne.rows.at(-1)[5], 0);
+    });
+}
+
+test('one-time payment is capped at debt remaining after the regular and monthly payment', () => {
+    const { rows, savings, oneTimeSavings, elements } = calculate({
+        amount: 1200, interest: 12, period: 12, rateType: 'decreasing',
+        extraPayment: 100, oneTimePayment: 5000, oneTimeMonth: 1
+    });
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0][8], 1000);
+    assert.equal(rows[0][6], 1100);
+    assert.equal(savings, 66);
+    assert.equal(oneTimeSavings, 55);
+    assert.match(elements.get('info-one-time-status').textContent.replace(/\s/g, ''), /1000,00PLN/);
+});
+
+test('one-time payment scheduled after payoff is not counted', () => {
+    const { rows, oneTimeSavings, elements } = calculate({ oneTimePayment: 50000, oneTimeMonth: 300 });
+    assert.ok(rows.length < 300);
+    assert.ok(rows.every(row => row[8] === 0 && row[9] === 0));
+    assert.equal(oneTimeSavings, 0);
+    assert.match(elements.get('info-one-time-status').textContent, /nie została wykorzystana/);
+});
+
+for (const rateType of ['equal', 'decreasing']) {
+    for (const extraPaymentEffect of ['shortenPeriod', 'decreaseInstallment']) {
+        test(`${rateType}/${extraPaymentEffect}: isolated lump-sum savings match closed-form interest`, () => {
+            const { savings, oneTimeSavings } = calculate({
+                rateType, extraPaymentEffect, extraPayment: 0,
+                oneTimePayment: 20000, oneTimeMonth: 12
+            });
+            const rate = 0.075 / 12;
+            const beforeInterest = baselineInterest(300000, rate, 300, 12, rateType);
+            const payment = 300000 * rate / (1 - (1 + rate) ** -300);
+            const growth = (1 + rate) ** 12;
+            const balance = rateType === 'equal'
+                ? 300000 * growth - payment * (growth - 1) / rate : 288000;
+            const expected = baselineInterest(300000, rate, 300, 300, rateType)
+                - beforeInterest - futureInterest(balance - 20000, 12, rateType, extraPaymentEffect);
+            close(savings, expected);
+            close(oneTimeSavings, expected);
+        });
+    }
+    test(`${rateType}: target mode ignores a lump sum scheduled after the target deadline`, () => {
+        const base = calculate({ rateType, calculationMode: 'target', targetMonths: 60 });
+        const later = calculate({ rateType, calculationMode: 'target', targetMonths: 60, oneTimePayment: 50000, oneTimeMonth: 100 });
+        assert.equal(later.requiredExtra, base.requiredExtra);
+        assert.equal(later.oneTimeSavings, 0);
+        assert.ok(later.rows.every(row => row[8] === 0));
+    });
+    test(`${rateType}: target mode needs no monthly extra when a lump sum covers the debt`, () => {
+        const { rows, requiredExtra } = calculate({
+            rateType, calculationMode: 'target', targetMonths: 120,
+            oneTimePayment: 300000, oneTimeMonth: 12
+        });
+        assert.equal(requiredExtra, 0);
+        assert.equal(rows.length, 12);
+        assert.equal(rows.at(-1)[5], 0);
+    });
+}
+
+for (const options of [
+    { oneTimePayment: -1 }, { oneTimePayment: 'abc' },
+    { oneTimePayment: 1000, oneTimeMonth: 0 },
+    { oneTimePayment: 1000, oneTimeMonth: 301 },
+    { oneTimePayment: 1000, oneTimeMonth: 1.5 }
+]) {
+    test(`invalid one-time payment is rejected: ${JSON.stringify(options)}`, () => {
+        const { rows, elements } = calculate(options);
+        assert.equal(rows.length, 0);
+        assert.ok(elements.get('one-time-error').textContent || elements.get('one-time-month-error').textContent);
+    });
 }
 
 // Independent closed-form baseline, rather than a second amortization loop.
@@ -127,7 +295,7 @@ for (const rateType of ['equal', 'decreasing']) {
                 let totalExtraPayment = 0;
                 let previousSavings = 0;
                 for (const row of rows) {
-                    assert.equal(row.length, 8);
+                    assert.equal(row.length, 10);
                     assert.ok(row.every(Number.isFinite));
                     paidInterest += row[3];
                     totalExtraPayment += row[4];

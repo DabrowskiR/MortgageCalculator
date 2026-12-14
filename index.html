@@ -862,6 +862,27 @@
                     </div>
                 </div>
 
+                <div class="accent-section">
+                    <h3 class="card-title">Jednorazowa nadpłata (opcjonalnie)</h3>
+                    <div class="form-grid">
+                        <div class="form-group">
+                            <label class="label" for="oneTimePayment">Kwota jednorazowej nadpłaty (PLN)</label>
+                            <div class="input-wrapper">
+                                <input type="number" id="oneTimePayment" class="input" min="0" step="0.01" value="0" aria-describedby="one-time-error">
+                            </div>
+                            <div id="one-time-error" class="error-message" role="alert"></div>
+                        </div>
+                        <div class="form-group">
+                            <label class="label" for="oneTimeMonth">Przy której racie wpłacisz nadpłatę?</label>
+                            <div class="input-wrapper">
+                                <input type="number" id="oneTimeMonth" class="input" min="1" max="300" step="1" value="1" aria-describedby="one-time-month-error">
+                            </div>
+                            <div id="one-time-month-error" class="error-message" role="alert"></div>
+                        </div>
+                    </div>
+                    <p>Wpisz 0, jeśli nie planujesz jednorazowej wpłaty. Aby policzyć samą jednorazową wpłatę, ustaw nadpłatę miesięczną na 0. Wpłatę dodamy po zwykłej racie i nadpłacie miesięcznej, do wysokości pozostałego długu. W trybie docelowego terminu uwzględnimy ją przy wyliczaniu wymaganej nadpłaty miesięcznej.</p>
+                </div>
+
                 <button id="calculate" class="button button-full mt-8">
                     <svg class="button-icon" viewBox="0 0 24 24">
                         <rect x="4" y="2" width="16" height="20" rx="2" ry="2"></rect>
@@ -878,6 +899,11 @@
             <div id="results" class="results">
                 <!-- Karty informacyjne -->
                 <div class="info-grid">
+                    <div class="info-card" id="one-time-card" style="display: none;">
+                        <p class="info-card-title">Oszczędność z jednorazowej nadpłaty</p>
+                        <p class="info-card-value success" id="info-one-time-savings">-</p>
+                        <p id="info-one-time-status"></p>
+                    </div>
                     <div class="info-card" id="target-extra-card" style="display: none;">
                         <p class="info-card-title">Wymagana miesięczna nadpłata</p>
                         <p class="info-card-value" id="info-required-extra">-</p>
@@ -1004,6 +1030,7 @@
                     <div id="schedule" class="tab-content">
                         <div class="card">
                             <p>Oszczędność narastająco pokazuje łączną oszczędność na odsetkach dzięki nadpłatom dokonanym do danej raty włącznie, przy założeniu braku kolejnych nadpłat. Uwzględnia także przyszłe odsetki, których dzięki tym nadpłatom już nie zapłacisz. Ostatni wiersz odpowiada oszczędności w podsumowaniu.</p>
+                            <p>Kolumna oszczędności z jednorazowej wpłaty porównuje te same dokonane nadpłaty miesięczne z tą wpłatą i bez niej, również bez kolejnych nadpłat. Kwota 0 przed wpłatą nie uwzględnia jeszcze jej planowanego efektu. Suma nadpłat obejmuje wpłaty miesięczne i jednorazową; osobnej oszczędności nie należy ponownie dodawać do oszczędności łącznej.</p>
                             <div class="table-container">
                                 <table class="table">
                                     <thead>
@@ -1012,10 +1039,12 @@
                                             <th>Rata</th>
                                             <th>Kapitał</th>
                                             <th>Odsetki</th>
-                                            <th>Nadpłata</th>
+                                            <th>Nadpłata miesięczna</th>
                                             <th>Pozostały dług</th>
                                             <th>Suma nadpłat</th>
                                             <th>Oszczędność na odsetkach (narastająco)</th>
+                                            <th>Jednorazowa nadpłata</th>
+                                            <th>Oszczędność z jednorazowej nadpłaty (narastająco)</th>
                                         </tr>
                                     </thead>
                                     <tbody id="schedule-body">
@@ -1146,6 +1175,21 @@
                     }
                 }
 
+                const oneTimeAmount = Number(document.getElementById('oneTimePayment').value);
+                const oneTimeMonth = Number(document.getElementById('oneTimeMonth').value);
+                const oneTimeError = document.getElementById('one-time-error');
+                const oneTimeMonthError = document.getElementById('one-time-month-error');
+                oneTimeError.textContent = '';
+                oneTimeMonthError.textContent = '';
+                if (!Number.isFinite(oneTimeAmount) || oneTimeAmount < 0) {
+                    oneTimeError.textContent = 'Podaj kwotę nie mniejszą niż 0.';
+                    isValid = false;
+                }
+                if (oneTimeAmount > 0 && (!Number.isInteger(oneTimeMonth) || oneTimeMonth < 1 || oneTimeMonth > period)) {
+                    oneTimeMonthError.textContent = 'Podaj pełny numer raty od 1 do okresu kredytowania.';
+                    isValid = false;
+                }
+
                 return isValid;
             }
             
@@ -1171,6 +1215,13 @@
                     const extraPaymentEffect = targetMode ? 'shortenPeriod' : document.getElementById('extraPaymentEffect').value;
                     const extraPaymentStrategy = targetMode ? 'fixed' : document.getElementById('extraPaymentStrategy').value;
                     let extraPayment = parseFloat(document.getElementById('extraPayment').value) || 0;
+                    const oneTimePayment = Number(document.getElementById('oneTimePayment').value);
+                    const oneTimeMonth = Number(document.getElementById('oneTimeMonth').value);
+                    let appliedOneTimePayment = 0;
+                    // Scenariusz porównawczy otrzymuje te same faktyczne nadpłaty miesięczne,
+                    // lecz bez jednorazowej wpłaty.
+                    let balanceWithoutOneTime = amount;
+                    let interestWithoutOneTime = 0;
                     
                     let remainingBalance = amount;
                     let installment = 0;
@@ -1202,9 +1253,12 @@
                         // Raty równe: różnica rat annuitetowych dla obu okresów.
                         // Raty malejące: różnica stałych części kapitałowych.
                         const factor = Math.pow(1 + monthlyInterest, targetMonths);
+                        const paymentBeforeTarget = oneTimeMonth <= targetMonths ? oneTimePayment : 0;
                         const requiredExtra = rateType === 'equal'
                             ? amount * monthlyInterest * factor / (factor - 1) - initialInstallment
-                            : amount / targetMonths - amount / months;
+                                - paymentBeforeTarget * Math.pow(1 + monthlyInterest, targetMonths - oneTimeMonth)
+                                    * monthlyInterest / (factor - 1)
+                            : (amount - paymentBeforeTarget) / targetMonths - amount / months;
                         // Zaokrąglenie w górę do grosza zapewnia spłatę najpóźniej w terminie.
                         extraPayment = targetMonths === months ? 0
                             : Math.max(0, Math.ceil(requiredExtra * 100) / 100);
@@ -1251,27 +1305,31 @@
                         return futureInterest;
                     }
                     
+                    function paymentParts(balance, month) {
+                        const interest = balance * monthlyInterest;
+                        let principal;
+                        if (rateType === 'equal') {
+                            let payment = initialInstallment;
+                            if (extraPaymentEffect === 'decreaseInstallment' && month > 1) {
+                                const factor = Math.pow(1 + monthlyInterest, months - month + 1);
+                                payment = balance * monthlyInterest * factor / (factor - 1);
+                            }
+                            principal = payment - interest;
+                        } else {
+                            principal = extraPaymentEffect === 'decreaseInstallment' && month > 1
+                                ? balance / (months - month + 1) : amount / months;
+                        }
+                        principal = Math.min(balance, Math.max(0, principal));
+                        return { interest, principal, installment: principal + interest };
+                    }
+
                     // Symulacja z nadpłatami
                     while (remainingBalance > 0 && monthCount < 1000) { // Zabezpieczenie przed nieskończoną pętlą
                         monthCount++;
-                        let interest = remainingBalance * monthlyInterest;
-                        let principal = 0;
-                        
-                        if (rateType === 'equal') {
-                            if (extraPaymentEffect === 'decreaseInstallment' && monthCount > 1) {
-                                // Przeliczanie raty po nadpłacie, jeśli wybrano zmniejszenie raty
-                                installment = remainingBalance * (monthlyInterest * Math.pow(1 + monthlyInterest, months - monthCount + 1)) / 
-                                    (Math.pow(1 + monthlyInterest, months - monthCount + 1) - 1);
-                            }
-                            principal = installment - interest;
-                        } else {
-                            // Raty malejące
-                            principal = amount / months;
-                            if (extraPaymentEffect === 'decreaseInstallment' && monthCount > 1) {
-                                principal = remainingBalance / (months - monthCount + 1);
-                            }
-                            installment = principal + interest;
-                        }
+                        const parts = paymentParts(remainingBalance, monthCount);
+                        const interest = parts.interest;
+                        let principal = parts.principal;
+                        installment = parts.installment;
                         
                         // Obsługa różnych strategii nadpłat
                         if (extraPayment > 0 && extraPaymentStrategy === 'increasing' && monthCount > 1 && extraPaymentEffect === 'decreaseInstallment') {
@@ -1295,8 +1353,22 @@
                         }
                         
                         remainingBalance -= (principal + currentExtraPayment);
+                        const oneTimeForMonth = monthCount === oneTimeMonth
+                            ? Math.min(oneTimePayment, Math.max(0, remainingBalance)) : 0;
+                        remainingBalance -= oneTimeForMonth;
+                        appliedOneTimePayment += oneTimeForMonth;
                         if (remainingBalance < 1e-6) remainingBalance = 0;
-                        cumulativeExtraPayment += currentExtraPayment;
+                        cumulativeExtraPayment += currentExtraPayment + oneTimeForMonth;
+
+                        const comparison = paymentParts(balanceWithoutOneTime, monthCount);
+                        interestWithoutOneTime += comparison.interest;
+                        balanceWithoutOneTime = Math.max(0, balanceWithoutOneTime
+                            - comparison.principal - currentExtraPayment);
+                        if (balanceWithoutOneTime < 1e-6) balanceWithoutOneTime = 0;
+                        const futureInterest = interestWithoutFurtherExtraPayments(remainingBalance, monthCount);
+                        const cumulativeOneTimeSavings = appliedOneTimePayment > 0 ? Math.max(0,
+                            interestWithoutOneTime + interestWithoutFurtherExtraPayments(balanceWithoutOneTime, monthCount)
+                            - totalInterest - futureInterest) : 0;
                         
                         schedule.push({
                             month: monthCount,
@@ -1305,11 +1377,13 @@
                             interest: interest,
                             extraPayment: currentExtraPayment,
                             cumulativeExtraPayment: cumulativeExtraPayment,
+                            oneTimePayment: oneTimeForMonth,
+                            cumulativeOneTimeSavings: cumulativeOneTimeSavings,
                             remainingBalance: Math.max(0, remainingBalance),
                             // Uwzględniamy także przyszłe odsetki uniknięte dzięki już dokonanym nadpłatom.
                             cumulativeSavings: Math.max(0,
                                 totalInterestWithoutExtra - totalInterest
-                                - interestWithoutFurtherExtraPayments(remainingBalance, monthCount))
+                                - futureInterest)
                         });
                         
                         if (remainingBalance <= 0) {
@@ -1333,12 +1407,18 @@
                     document.getElementById('target-total-card').style.display = targetMode ? 'flex' : 'none';
                     document.getElementById('info-required-extra').textContent = formatNumber(extraPayment) + ' PLN';
                     document.getElementById('info-target-payment').textContent =
-                        formatNumber(schedule[0].installment + schedule[0].extraPayment) + ' PLN';
+                        formatNumber(schedule[0].installment + schedule[0].extraPayment + schedule[0].oneTimePayment) + ' PLN';
+                    document.getElementById('one-time-card').style.display = oneTimePayment > 0 ? 'flex' : 'none';
+                    document.getElementById('info-one-time-savings').textContent =
+                        formatNumber(schedule[schedule.length - 1].cumulativeOneTimeSavings) + ' PLN';
+                    document.getElementById('info-one-time-status').textContent = appliedOneTimePayment > 0
+                        ? 'Uwzględniona wpłata: ' + formatNumber(appliedOneTimePayment) + ' PLN przy racie ' + oneTimeMonth + '.'
+                        : 'Wpłata nie została wykorzystana — kredyt spłacono wcześniej zwykłymi ratami lub nadpłatami miesięcznymi.';
                     document.getElementById('info-installment').textContent = formatNumber(firstInstallment) + ' PLN';
                     document.getElementById('info-total-interest').textContent = formatNumber(totalInterestWithoutExtra) + ' PLN';
                     document.getElementById('info-time').textContent = Math.floor(months / 12) + ' lat ' + (months % 12) + ' mies. (' + months + ' mies.)';
                     
-                    if (extraPayment > 0) {
+                    if (extraPayment > 0 || appliedOneTimePayment > 0) {
                         document.getElementById('extra-payment-summary').style.display = 'block';
                         document.getElementById('summary-extra-payment').textContent = formatNumber(extraPayment) + ' PLN';
                         document.getElementById('summary-extra-effect').textContent = 
@@ -1377,6 +1457,8 @@
                             <td>${formatNumber(entry.remainingBalance)} PLN</td>
                             <td>${formatNumber(entry.cumulativeExtraPayment)} PLN</td>
                             <td>${formatNumber(entry.cumulativeSavings)} PLN</td>
+                            <td>${formatNumber(entry.oneTimePayment)} PLN</td>
+                            <td>${formatNumber(entry.cumulativeOneTimeSavings)} PLN</td>
                         `;
                         scheduleBody.appendChild(row);
                     });
@@ -1423,6 +1505,7 @@
             toggleCalculationMode();
             function updateTargetLimit() {
                 document.getElementById('targetMonths').max = document.getElementById('period').value;
+                document.getElementById('oneTimeMonth').max = document.getElementById('period').value;
             }
             document.getElementById('period').addEventListener('input', updateTargetLimit);
             updateTargetLimit();
